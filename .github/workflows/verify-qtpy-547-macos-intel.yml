@@ -1,0 +1,96 @@
+name: QtPy 547 Intel Conda baseline
+
+on:
+  push:
+    branches: [verify/qtpy-547-macos-intel-20261207]
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash -l {0}
+    env:
+      CI: 'True'
+      PYTHON_VERSION: '3.9'
+      USE_CONDA: 'Yes'
+      PYQT5_VERSION: '5.12'
+      PYQT5_QT_VERSION: '5.12'
+      PYSIDE2_VERSION: '5.13'
+      PYSIDE2_QT_VERSION: '5.12'
+      PYQT_EXTRAS: 'No'
+      QSCINTILLA_VERSION: '2.13'
+      SKIP_PIP_CHECK: ''
+    steps:
+      - name: Checkout unchanged master baseline
+        uses: actions/checkout@v3
+        with:
+          ref: 07b7aae08b2c6ae4bbcedcf65af8175b1ef01ed2
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.x'
+      - uses: tlambert03/setup-qt-libs@v1
+      - name: Install Conda
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: ''
+          auto-activate-base: true
+          auto-update-conda: true
+          channels: conda-forge
+          conda-remove-defaults: true
+          channel-priority: strict
+          miniforge-version: latest
+      - name: Record baseline configuration and install the import probe
+        shell: bash -el {0}
+        run: |
+          git rev-parse HEAD
+          sw_vers
+          uname -m
+          conda info
+          conda list
+          cat > "$RUNNER_TEMP/qtpy-547-import.sh" <<'BASH'
+          #!/usr/bin/env bash
+          set -u
+          case "$1" in
+            pyqt5) binding=PyQt5 ;;
+            pyside2) binding=PySide2 ;;
+            *) exit 2 ;;
+          esac
+          python -I -bb -X dev -W error -c "import $binding.QtCore as core; print(core.__file__, core.qVersion())"
+          printf 'Direct %s.QtCore import exit code: %s\n' "$binding" "$?"
+          python -I - "$binding" <<'PY'
+          import importlib.util
+          import pathlib
+          import subprocess
+          import sys
+
+          binding = sys.argv[1]
+          spec = importlib.util.find_spec(binding)
+          if spec is None:
+              raise SystemExit(f"{binding} package was not installed")
+
+          package = pathlib.Path(next(iter(spec.submodule_search_locations)))
+          prefix = pathlib.Path(sys.prefix)
+          paths = list(package.glob("QtCore*.so"))
+          paths.extend((prefix / "lib").glob("libQt5Core*.dylib"))
+          paths.extend((prefix / "lib").glob("QtCore.framework/Versions/*/QtCore"))
+          for path in paths:
+              print(f"Dependencies of {path}", flush=True)
+              subprocess.run(["file", str(path)], check=False)
+              subprocess.run(["otool", "-L", str(path)], check=False)
+          PY
+          BASH
+          chmod +x "$RUNNER_TEMP/qtpy-547-import.sh"
+          awk '/^# Run tests/ { print "\"$RUNNER_TEMP/qtpy-547-import.sh\" \"$1\""; } { print; }' \
+            .github/workflows/test.sh > "$RUNNER_TEMP/qtpy-547-test.sh"
+      - name: Test PyQt5 baseline
+        run: bash -ex "$RUNNER_TEMP/qtpy-547-test.sh" pyqt5
+      - name: Test PySide2 baseline
+        if: ${{ !cancelled() }}
+        run: bash -ex "$RUNNER_TEMP/qtpy-547-test.sh" pyside2
