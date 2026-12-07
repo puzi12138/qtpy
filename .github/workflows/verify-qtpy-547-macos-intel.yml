@@ -87,10 +87,14 @@ jobs:
           PY
           BASH
           chmod +x "$RUNNER_TEMP/qtpy-547-import.sh"
-          awk '/^# Run tests/ { print "\"$RUNNER_TEMP/qtpy-547-import.sh\" \"$1\""; } { print; }' \
+          awk '
+            /^conda create / { $0 = $0 " libcxx=23.1.5=h19cb2f5_0"; }
+            /^# Run tests/ { print "\"$RUNNER_TEMP/qtpy-547-import.sh\" \"$1\""; }
+            { print; }
+          ' \
             .github/workflows/test.sh > "$RUNNER_TEMP/qtpy-547-test.sh"
-      - name: Test PyQt5 baseline
+      - name: Test PyQt5 with the last passing libcxx build
         run: bash -ex "$RUNNER_TEMP/qtpy-547-test.sh" pyqt5
-      - name: Test PySide2 baseline
+      - name: Test PySide2 with the last passing libcxx build
         if: ${{ !cancelled() }}
         run: bash -ex "$RUNNER_TEMP/qtpy-547-test.sh" pyside2
