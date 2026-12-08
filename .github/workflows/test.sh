@@ -33,6 +33,12 @@ if [ "$USE_CONDA" = "Yes" ]; then
         exit 1
     fi
 
+    # Legacy Qt 5 binaries on Intel macOS require libc++'s old vector ABI.
+    if [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == X64 &&
+          "$PYTHON_VERSION" == 3.9 && ( "$1" == pyqt5 || "$1" == pyside2 ) ]]; then
+        QT_SPECS+=" libcxx=23.1.5=h19cb2f5_0"
+    fi
+
 fi
 
 conda create -y -n test-env-${BINDING} python=${PYTHON_VERSION} pytest${PYTEST_VERSION:->=6,!=7.0.0,!=7.0.1} pytest-cov>=3.0.0 pytest-qt${PYTESTQT_VERSION:-} ${QT_SPECS:-}
